@@ -189,14 +189,28 @@ class Newsletter extends BaseController
             redirect('newsletter/index');
         }
 
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
+
+        $settings = $this->Newsletter_model->get_email_settings();
+        $batch_size = isset($settings['batch_size']) && (int) $settings['batch_size'] > 0 ? (int) $settings['batch_size'] : 50;
+        $batch_delay = isset($settings['batch_delay']) && (int) $settings['batch_delay'] >= 0 ? (int) $settings['batch_delay'] : 5;
+
         $sent_count = 0;
         $failed_count = 0;
+        $total_subscribers = count($subscribers);
 
-        foreach ($subscribers as $subscriber) {
+        foreach ($subscribers as $index => $subscriber) {
             if ($this->Newsletter_model->send_newsletter_email($newsletter, $subscriber)) {
                 $sent_count++;
             } else {
                 $failed_count++;
+            }
+
+            // Throttle between batches to avoid SMTP burst rate limits and spam heuristics
+            if ($batch_delay > 0 && (($index + 1) % $batch_size === 0) && ($index + 1) < $total_subscribers) {
+                sleep($batch_delay);
             }
         }
 

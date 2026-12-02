@@ -379,6 +379,7 @@ class Newsletter_model extends CI_Model
                 'wrapchars' => 0
             ];
 
+            $this->email->clear(true);
             $this->email->initialize($config);
 
             // Prepare email content
@@ -398,11 +399,21 @@ class Newsletter_model extends CI_Model
             $from_name = !empty($newsletter->sender_name)
                 ? $newsletter->sender_name
                 : (isset($settings['sender_name']) ? $settings['sender_name'] : '');
+            $reply_to = (!empty($settings['reply_to']) && filter_var($settings['reply_to'], FILTER_VALIDATE_EMAIL))
+                ? $settings['reply_to']
+                : $from_email;
+            $unsubscribe_url = $this->build_unsubscribe_url($subscriber);
 
             $this->email->from($from_email, $from_name);
+            if (!empty($reply_to)) {
+                $this->email->reply_to($reply_to, $from_name);
+            }
             $this->email->to($subscriber->email);
             $this->email->subject($newsletter->subject);
+            $this->email->set_header('List-Unsubscribe', '<' . $unsubscribe_url . '>');
+            $this->email->set_header('List-Unsubscribe-Post', 'List-Unsubscribe=One-Click');
             $this->email->message($email_content);
+            $this->email->set_alt_message($this->html_to_plain_text($email_content));
 
             $result = $this->email->send();
 
@@ -464,6 +475,7 @@ class Newsletter_model extends CI_Model
                 'newline' => "\r\n"
             ];
 
+            $this->email->clear(true);
             $this->email->initialize($config);
 
             // Email content
@@ -477,10 +489,18 @@ class Newsletter_model extends CI_Model
                 isset($settings['site_url']) ? $settings['site_url'] : null
             );
 
+            $reply_to = (!empty($settings['reply_to']) && filter_var($settings['reply_to'], FILTER_VALIDATE_EMAIL))
+                ? $settings['reply_to']
+                : $settings['sender_email'];
+
             $this->email->from($settings['sender_email'], $settings['sender_name']);
+            if (!empty($reply_to)) {
+                $this->email->reply_to($reply_to, $settings['sender_name']);
+            }
             $this->email->to($subscriber->email);
             $this->email->subject($settings['confirmation_subject']);
             $this->email->message($message);
+            $this->email->set_alt_message($this->html_to_plain_text($message));
 
             $result = $this->email->send();
 
@@ -669,6 +689,37 @@ class Newsletter_model extends CI_Model
         return $success_count > 0;
     }
 
+    private function build_unsubscribe_url($subscriber)
+    {
+        $base = 'https://newsletter.lighthouseglobalmissions.org/';
+        if (function_exists('base_url')) {
+            $configured_base = base_url();
+            if (!empty($configured_base) && strpos($configured_base, 'localhost') === false && strpos($configured_base, '127.0.0.1') === false) {
+                $base = rtrim($configured_base, '/') . '/';
+            }
+        }
+
+        $url = $base . 'unsubscribe.php?email=' . urlencode($subscriber->email);
+        if (!empty($subscriber->confirmation_token)) {
+            $url .= '&token=' . urlencode($subscriber->confirmation_token);
+        }
+        return $url;
+    }
+
+    private function html_to_plain_text($html)
+    {
+        // Strip style and script blocks before converting tags to newlines
+        $text = preg_replace('#<(style|script)\b[^>]*>.*?</\1>#is', '', $html);
+        $text = preg_replace('#<(br|hr)\s*/?>#i', "\n", $text);
+        $text = preg_replace('#</(p|div|tr|li|h[1-6])>#i', "\n", $text);
+        $text = strip_tags($text);
+        $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = preg_replace("/[ \t]+/", ' ', $text);
+        $text = preg_replace("/\n[ \t]+/", "\n", $text);
+        $text = preg_replace("/\n{3,}/", "\n\n", $text);
+        return trim($text);
+    }
+
     private function prepare_newsletter_content($newsletter, $subscriber, $settings, $logo_cid = null)
     {
         $content = $newsletter->content;
@@ -680,13 +731,8 @@ class Newsletter_model extends CI_Model
         $content = str_replace('{{first_name}}', $subscriber->first_name, $content);
         $content = str_replace('{{last_name}}', $subscriber->last_name, $content);
 
-        // Unsubscribe link is handled in the footer; body link commented out
-        $unsubscribe_url = base_url() . "unsubscribe.php?email=" . urlencode($subscriber->email);
-        /*
-        $unsubscribe_link = "<p style='text-align: center; margin-top: 30px; font-size: 12px; color: #666;'>";
-        $unsubscribe_link .= "If you no longer wish to receive these emails, you can <a href='{$unsubscribe_url}'>unsubscribe here</a>.";
-        $unsubscribe_link .= "</p>";
-        */
+        // Unsubscribe link is handled in the footer and List-Unsubscribe header
+        $unsubscribe_url = $this->build_unsubscribe_url($subscriber);
 
         $site_url = isset($settings['site_url']) ? $settings['site_url'] : null;
 
@@ -810,22 +856,11 @@ class Newsletter_model extends CI_Model
                                  You are subscribed to LG Missions newsletter | <a href='{$unsubscribe_url}' style='color:#cdd6e0; text-decoration:underline;'>Unsubscribe</a>
                                </p>
               
-                               <p style='margin:0;'>
-                                 <a href='https://www.facebook.com/LGMissions' style='margin:0 8px;'>
-                                   <img src='https://cdn-icons-png.flaticon.com/512/733/733547.png' width='18' alt='Facebook'>
-                                 </a>
-                                 <a href='https://www.instagram.com/lgmissions' style='margin:0 8px;'>
-                                   <img src='https://cdn-icons-png.flaticon.com/512/733/733558.png' width='18' alt='Instagram'>
-                                 </a>
-                                 <a href='https://lgmissions.org/' style='margin:0 8px;'>
-                                   <img src='https://cdn-icons-png.flaticon.com/512/3670/3670358.png' width='18' alt='TIKTOK'>
-                                 </a>
-                                 <a href='https://www.youtube.com/@LGMISSIONS' style='margin:0 8px;'>
-                                   <img src='https://cdn-icons-png.flaticon.com/512/1384/1384060.png' width='18' alt='YouTube'>
-                                 </a>
-                                 <a href='https://lgmissions.org/' style='margin:0 8px;'>
-                                   <img src='https://cdn-icons-png.flaticon.com/512/561/561127.png' width='18' alt='Email'>
-                                 </a>
+                               <p style='margin:0; font-size:13px; color:#cdd6e0;'>
+                                 <a href='https://www.facebook.com/LGMissions' style='color:#cdd6e0; text-decoration:none; margin:0 6px;'>Facebook</a> &middot;
+                                 <a href='https://www.instagram.com/lgmissions' style='color:#cdd6e0; text-decoration:none; margin:0 6px;'>Instagram</a> &middot;
+                                 <a href='https://www.youtube.com/@LGMISSIONS' style='color:#cdd6e0; text-decoration:none; margin:0 6px;'>YouTube</a> &middot;
+                                 <a href='https://lgmissions.org/' style='color:#cdd6e0; text-decoration:none; margin:0 6px;'>Website</a>
                                </p>
               
                              </td>
